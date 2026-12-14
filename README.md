@@ -29,3 +29,4 @@ Sube la carpeta a un repositorio público de GitHub (con `index.html` en la raí
 ## Mejoras opcionales
 
 1. **Gráficos de barras:** ingresos de los últimos 7 días y citas por profesional de esta semana, dibujados en SVG sin librerías.
+2. **Tarjeta de fidelidad:** cada 10 cortes atendidos, el siguiente es gratis. La ficha del cliente muestra los sellos y la cita gratis se marca con 🎁 y cuesta $0.00.

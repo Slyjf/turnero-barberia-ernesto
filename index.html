@@ -157,6 +157,10 @@
   .graficos { display: grid; grid-template-columns: 1fr; gap: 12px; }
   @media (min-width: 800px) { .graficos { grid-template-columns: 1fr 1fr; } }
   .grafico svg { width: 100%; height: auto; display: block; }
+  .sellos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; max-width: 300px; }
+  .sello { aspect-ratio: 1; border-radius: 50%; border: 2px dashed #5a4b1c; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; }
+  .sello.lleno { background: var(--oro); border: 2px solid var(--oro); }
+  .regalo { color: var(--oro); font-weight: 700; }
 
   #toast {
     position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%);
@@ -212,6 +216,7 @@ const ESTADOS = {
   novino:     { texto: 'No vino',    icono: '🚫' },
   cancelada:  { texto: 'Cancelada',  icono: '✖' },
 };
+const SELLOS_PARA_PREMIO = 10; // cada 10 cortes, el siguiente es gratis
 
 /* =====================================================================
    UTILIDADES DE FECHAS, HORAS Y FORMATO
@@ -361,6 +366,32 @@ function clientesParaRecuperar() {
     .sort((a, b) => a.ultima.localeCompare(b.ultima));
 }
 
+/* =====================================================================
+   TARJETA DE FIDELIDAD: cada 10 cortes, el siguiente es gratis
+   ===================================================================== */
+function estadoFidelidad(clienteId) {
+  const citas = datos.citas.filter((c) => c.clienteId === clienteId);
+  const cuenta = (c) => { const s = buscarServicio(c.servicioId); return s && s.fidelidad; };
+  const sellos = citas.filter((c) => c.estado === 'atendida' && cuenta(c) && !c.gratis).length;
+  const premiosUsados = citas.filter((c) => c.gratis && c.estado !== 'cancelada').length;
+  const premiosGanados = Math.floor(sellos / SELLOS_PARA_PREMIO);
+  return {
+    sellos,
+    enTarjeta: sellos % SELLOS_PARA_PREMIO,
+    disponibles: Math.max(0, premiosGanados - premiosUsados),
+  };
+}
+
+function tarjetaFidelidadHtml(clienteId) {
+  const f = estadoFidelidad(clienteId);
+  let celdas = '';
+  for (let i = 0; i < SELLOS_PARA_PREMIO; i++) celdas += '<div class="sello' + (i < f.enTarjeta ? ' lleno' : '') + '">' + (i < f.enTarjeta ? '✂️' : '') + '</div>';
+  return '<div class="tarjeta"><h2>Tarjeta de fidelidad</h2>' +
+    '<div class="muted">' + f.enTarjeta + ' de ' + SELLOS_PARA_PREMIO + ' sellos · cada ' + SELLOS_PARA_PREMIO + ' cortes, el siguiente es gratis</div>' +
+    '<div class="sellos">' + celdas + '</div>' +
+    (f.disponibles > 0 ? '<p class="regalo" style="margin-top:10px">🎁 Tiene ' + f.disponibles + ' corte' + (f.disponibles > 1 ? 's' : '') + ' gratis disponible' + (f.disponibles > 1 ? 's' : '') + '</p>' : '') +
+    '</div>';
+}
 
 /* =====================================================================
    WHATSAPP
@@ -502,6 +533,7 @@ function agendaDiaHtml() {
       const s = buscarServicio(c.servicioId), cl = buscarCliente(c.clienteId);
       html += '<div class="cita ' + c.estado + '" data-cita="' + c.id + '" style="top:' + ((c.inicio - abre) * pxMin) + 'px;height:' + Math.max(18, c.duracion * pxMin - 2) + 'px;background:' + p.color + '">' +
         '<b>' + minutosAHora(c.inicio) + ' ' + ESTADOS[c.estado].icono + ' ' + escapar(cl ? cl.nombre : '') + '</b>' + escapar(s ? s.nombre : '') +
+        (c.gratis ? ' 🎁' : '') +
         '</div>';
     }
     if (ahora !== null && ahora >= abre && ahora <= cierra) html += '<div class="linea-ahora" style="top:' + ((ahora - abre) * pxMin) + 'px"></div>';
@@ -563,6 +595,8 @@ function vistaClientes() {
     const visitas = datos.citas.filter((x) => x.clienteId === c.id && x.estado === 'atendida').length;
     const ultima = ultimaVisita(c.id);
     let extra = '';
+    const fid = estadoFidelidad(c.id);
+    extra = ' · ✂️ ' + fid.enTarjeta + '/' + SELLOS_PARA_PREMIO + (fid.disponibles ? ' · 🎁' : '');
     html += '<div class="item" data-cliente="' + c.id + '" style="cursor:pointer"><div><b>' + escapar(c.nombre) + '</b><div class="muted" style="font-size:.8rem">' + escapar(c.telefono) +
       ' · ' + visitas + ' visita' + (visitas === 1 ? '' : 's') + (ultima ? ' · última ' + formatoFecha(ultima) : '') + extra + '</div></div><span class="muted">›</span></div>';
   }
@@ -662,6 +696,7 @@ function vistaAjustes() {
   if (!datos.servicios.length) html += '<div class="muted">Sin servicios todavía.</div>';
   for (const s of datos.servicios) {
     html += '<div class="item"><div><b>' + escapar(s.nombre) + '</b><div class="muted" style="font-size:.8rem">' + s.duracion + ' min · ' + dinero(s.precio) +
+      (s.fidelidad ? ' · ✂️ cuenta para la tarjeta' : '') +
       '</div></div><div class="fila"><button class="btn btn-peq" data-editar-servicio="' + s.id + '">Editar</button><button class="btn btn-peq btn-rojo" data-borrar-servicio="' + s.id + '">Borrar</button></div></div>';
   }
   html += '</div></div>';
@@ -811,6 +846,10 @@ function abrirFormularioCita(previo = {}, idEditar = null) {
         const p = buscarProfesional(pro);
         info = !h.abierto ? 'Ese día el negocio está cerrado.' : !p.dias.includes(diaSemana(fecha)) ? p.nombre + ' no trabaja ese día.' : 'No quedan huecos libres para este servicio ese día.';
       }
+      const s = buscarServicio(serv);
+      const digitos = soloDigitos($('f-prefijo').value + $('f-telefono').value);
+      const cl = datos.clientes.find((c) => soloDigitos(c.telefono) === digitos);
+      if (!cita && cl && s && s.fidelidad && estadoFidelidad(cl.id).disponibles > 0) info = (info ? info + ' ' : '') + '🎁 Este corte será gratis por la tarjeta de fidelidad.';
       $('f-info').textContent = info;
       $('f-info').classList.toggle('oculto', !info);
     };
@@ -866,9 +905,11 @@ function guardarCitaDesdeFormulario(f, citaExistente = null) {
   if (citaExistente) {
     const cambioServicio = citaExistente.servicioId !== f.servicioId;
     Object.assign(citaExistente, borrador, { clienteId: cliente.id });
-    if (cambioServicio) citaExistente.precio = servicio.precio;
+    if (cambioServicio) citaExistente.precio = citaExistente.gratis ? 0 : servicio.precio;
   } else {
     const nueva = { ...borrador, id: nuevoId(), clienteId: cliente.id, precio: servicio.precio, estado: 'pendiente', creada: new Date().toISOString() };
+    nueva.gratis = servicio.fidelidad && estadoFidelidad(cliente.id).disponibles > 0;
+    if (nueva.gratis) nueva.precio = 0;
     datos.citas.push(nueva);
   }
   guardarDatos();
@@ -886,6 +927,7 @@ function abrirDetalleCita(id) {
     '<div class="tarjeta" style="margin-top:10px">' +
     '<div>📅 ' + DIAS[diaSemana(c.fecha)] + ' ' + formatoFecha(c.fecha) + ' · ' + minutosAHora(c.inicio) + '–' + minutosAHora(c.inicio + c.duracion) + '</div>' +
     '<div>✂️ ' + escapar(s ? s.nombre : '') + ' · ' + dinero(c.precio) +
+    (c.gratis ? ' <span class="regalo">🎁 gratis por fidelidad</span>' : '') +
     '</div>' +
     '<div><span class="punto" style="background:' + (p ? p.color : '#888') + '"></span>' + escapar(p ? p.nombre : '') + '</div>' +
     '<div style="margin-top:6px">Estado: <span class="etiqueta e-' + c.estado + '">' + ESTADOS[c.estado].icono + ' ' + ESTADOS[c.estado].texto + '</span></div></div>' +
@@ -938,6 +980,7 @@ function abrirFichaCliente(id) {
     '<div class="kpis" style="margin-top:10px"><div class="kpi"><div class="nombre">Visitas</div><div class="valor">' + atendidas.length + '</div></div>' +
     '<div class="kpi"><div class="nombre">Gastado</div><div class="valor">' + dinero(gastado) + '</div></div>' +
     '<div class="kpi"><div class="nombre">No vino</div><div class="valor">' + noVino + '</div></div></div>';
+  html += tarjetaFidelidadHtml(id);
   html += '<h3 style="color:var(--oro);font-size:1.3rem">Historial</h3><div class="lista">';
   if (!citas.length) html += '<div class="muted">Sin citas.</div>';
   for (const c of citas) {
@@ -964,6 +1007,7 @@ function abrirFormularioServicio(id) {
     '<label>Nombre</label><input type="text" id="s-nombre" maxlength="40" value="' + escapar(s ? s.nombre : '') + '">' +
     '<div class="dos-col"><div><label>Duración (minutos)</label><input type="number" id="s-duracion" min="5" max="480" step="5" value="' + (s ? s.duracion : 30) + '"></div>' +
     '<div><label>Precio</label><input type="number" id="s-precio" min="0" step="0.01" value="' + (s ? s.precio.toFixed(2) : '') + '"></div></div>' +
+    '<label style="display:flex;gap:8px;align-items:center;color:var(--texto);margin-top:12px"><input type="checkbox" id="s-fidelidad"' + (s ? (s.fidelidad ? ' checked' : '') : ' checked') + '> Cuenta para la tarjeta de fidelidad</label>' +
     '<div class="error oculto"></div><div class="pie"><button class="btn" data-cerrar>Cancelar</button><button class="btn btn-oro" id="s-guardar">Guardar</button></div>',
   (m) => m.querySelector('#s-guardar').addEventListener('click', () => {
     const nombre = m.querySelector('#s-nombre').value.trim();
@@ -974,6 +1018,7 @@ function abrirFormularioServicio(id) {
     if (m.querySelector('#s-precio').value === '' || !isFinite(precio) || precio < 0) return mostrarError(m, 'Escribe un precio válido (0 o más).');
     if (datos.servicios.some((x) => x.id !== id && x.nombre.toLowerCase() === nombre.toLowerCase())) return mostrarError(m, 'Ya existe un servicio con ese nombre.');
     const valores = { nombre, duracion, precio: Math.round(precio * 100) / 100 };
+    valores.fidelidad = m.querySelector('#s-fidelidad').checked;
     if (s) Object.assign(s, valores); else datos.servicios.push({ id: nuevoId(), ...valores });
     guardarDatos(); cerrarModal(); render(); avisar('Servicio guardado');
   }));
@@ -1088,6 +1133,7 @@ function datosDeEjemplo() {
     { id: 's4', nombre: 'Corte infantil', duracion: 30, precio: 6 },
     { id: 's5', nombre: 'Cejas y perfilado', duracion: 15, precio: 3.5 },
   ];
+  for (const id of ['s1', 's3', 's4']) d.servicios.find((x) => x.id === id).fidelidad = true; // estos cuentan para la tarjeta
   d.profesionales = [
     { id: 'p1', nombre: 'Carlos', color: '#c9972c', dias: [1, 2, 3, 4, 5, 6] },
     { id: 'p2', nombre: 'Andrea', color: '#3f8fc4', dias: [2, 3, 4, 5, 6] },
@@ -1128,6 +1174,14 @@ function datosDeEjemplo() {
     while (!datos.config.horario[diaSemana(fecha)].abierto || !d.profesionales[0].dias.includes(diaSemana(fecha))) fecha = sumarDias(fecha, -1);
     agregar(fecha, d.profesionales[0], d.servicios[0], d.clientes[idx], 'atendida', 10 * 60);
   }
+  // Un cliente fiel con 10 cortes atendidos: su próximo corte será gratis
+  const fiel = d.clientes[2];
+  const pasados = d.citas.filter((c) => c.clienteId === fiel.id && c.estado === 'atendida' && buscarServicio(c.servicioId).fidelidad).length;
+  for (let n = 0, semanas = 3; n < 10 - pasados; n++, semanas++) {
+    let fecha = sumarDias(hoy, -7 * semanas);
+    while (!datos.config.horario[diaSemana(fecha)].abierto || !d.profesionales[0].dias.includes(diaSemana(fecha))) fecha = sumarDias(fecha, -1);
+    if (huecosSinPasado(fecha, 'p1', 's1').includes(16 * 60)) agregar(fecha, d.profesionales[0], d.servicios[0], fiel, 'atendida', 16 * 60);
+  }
   datos = reales;
   return d;
 }
@@ -1160,6 +1214,7 @@ window.__turnero = {
   set datos(v) { datos = v; },
   ui, render, validarCita, huecosDisponibles, guardarCitaDesdeFormulario, cambiarEstado, estadisticas,
   clientesParaRecuperar, datosDeEjemplo, importarTexto, abrirFormularioCita, abrirDetalleCita,
+  estadoFidelidad,
 };
 </script>
 </body>
