@@ -25,3 +25,7 @@ Abre `index.html` en el navegador y pulsa **Cargar datos de ejemplo**. No necesi
 ## Publicar
 
 Sube la carpeta a un repositorio público de GitHub (con `index.html` en la raíz) e impórtalo en Vercel con Framework Preset "Other".
+
+## Mejoras opcionales
+
+1. **Gráficos de barras:** ingresos de los últimos 7 días y citas por profesional de esta semana, dibujados en SVG sin librerías.
